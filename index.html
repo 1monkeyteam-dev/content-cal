@@ -1,0 +1,346 @@
+<!-- Save as public/index.html (single-file frontend) -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Content Calendar — MVP (Single File)</title>
+  <style>
+    :root { --bg:#f7f7fb; --card:#fff; --muted:#666; --accent:#2563eb }
+    *{box-sizing:border-box}
+    body { font-family: Inter, Roboto, Arial, sans-serif; background:var(--bg); color:#111; margin:0; padding:24px; }
+    .wrap { max-width:1000px; margin:0 auto; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+    h1 { margin:0 0 6px 0; font-size:20px }
+    p.lead { margin:0 0 18px 0; color:var(--muted) }
+
+    .card { background:var(--card); padding:14px; border-radius:12px; box-shadow:0 6px 20px rgba(2,6,23,0.06); margin-bottom:16px; }
+    form input, form textarea, select, input[type="date"], input[type="number"] { width:100%; padding:10px 12px; margin-top:8px; margin-bottom:12px; border-radius:8px; border:1px solid #e6e9ef; font-size:14px; }
+    label.inline { display:flex; gap:8px; align-items:center; }
+    .row { display:flex; gap:12px; flex-wrap:wrap; }
+    .col { flex:1; min-width:240px; }
+
+    button { background:var(--accent); color:white; padding:10px 14px; border-radius:10px; border:0; cursor:pointer; font-weight:600; }
+    button.ghost { background:transparent; color:var(--accent); border:1px solid #e6e9ef; }
+    .small { font-size:13px; padding:8px 10px; border-radius:8px; }
+    #topicsList .topic { border:1px solid #eef2ff; padding:12px; border-radius:10px; margin-bottom:10px; background:linear-gradient(180deg,#fff,#fbfdff); }
+    .topic h3 { margin:0 0 6px 0; font-size:15px }
+    .topic .meta { color:var(--muted); font-size:13px; margin-bottom:10px }
+    textarea.postBody { width:100%; min-height:90px; padding:10px; border-radius:8px; border:1px solid #e6e9ef; font-family:inherit; font-size:14px; resize:vertical; }
+
+    .controls { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; }
+    .uploader { display:inline-block; }
+    .status { color:var(--muted); font-size:13px; margin-top:8px; }
+    .muted { color:var(--muted) }
+
+    @media (max-width:640px){ .row { flex-direction:column } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Content Calendar — MVP</h1>
+        <p class="lead">Quick onboarding → AI topic generation (or local fallback) → edit, upload image, and publish (simulated).</p>
+      </div>
+      <div id="rightPanel" style="text-align:right">
+        <div id="userIdBox" style="display:none">
+          <div class="muted">User ID</div>
+          <div id="userId" style="font-weight:700"></div>
+        </div>
+      </div>
+    </header>
+
+    <section class="card" id="onboardCard">
+      <h2 style="margin-top:0">1 — Quick profile</h2>
+      <form id="onboardForm" autocomplete="off">
+        <div class="row">
+          <div class="col">
+            <label>Full name
+              <input name="name" placeholder="Your name (e.g. Sonal Patel)" required />
+            </label>
+            <label>Job title
+              <input name="job_title" placeholder="Product Manager, Marketer, Analyst..." />
+            </label>
+          </div>
+          <div class="col">
+            <label>Domain
+              <input name="domain" placeholder="AI, Finance, Marketing, HR..." />
+            </label>
+            <label>Goal
+              <input name="goal" placeholder="Thought leadership, leads, hiring..." />
+            </label>
+          </div>
+        </div>
+        <label>Voice / Tone
+          <input name="voice" placeholder="Helpful, Playful, Technical, Friendly..." />
+        </label>
+        <label>Thought process (short)
+          <textarea name="thought_process" placeholder="How you think about topics, 1-2 lines"></textarea>
+        </label>
+        <div style="display:flex; gap:8px; align-items:center">
+          <button type="submit">Save profile</button>
+          <button type="button" class="ghost" id="clearProfile">Clear</button>
+          <div class="status" id="onboardStatus"></div>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" id="generateCard" style="display:none">
+      <h2 style="margin-top:0">2 — Generate topics & drafts</h2>
+      <div class="row" style="align-items:end">
+        <div class="col">
+          <label>Frequency (number of posts)
+            <input id="freq" type="number" value="3" min="1" />
+          </label>
+        </div>
+        <div class="col">
+          <label>Platform
+            <select id="platform">
+              <option value="linkedin">LinkedIn</option>
+              <option value="x">X (Twitter)</option>
+              <option value="instagram">Instagram</option>
+            </select>
+          </label>
+        </div>
+        <div class="col">
+          <label>Start date
+            <input id="startDate" type="date" />
+          </label>
+        </div>
+        <div style="min-width:160px">
+          <button id="genBtn" class="small">Generate topics</button>
+        </div>
+      </div>
+      <div class="status" id="generateStatus"></div>
+    </section>
+
+    <section class="card" id="calendarCard" style="display:none">
+      <h2 style="margin-top:0">3 — Calendar / Drafts</h2>
+      <div id="topicsList"><em class="muted">No topics yet. Generate some above.</em></div>
+      <div style="margin-top:10px" class="muted"><small>Tip: Click Save as Post to persist a draft. Upload an image to attach to a post. Publish is simulated and will mark the post as posted in the backend.</small></div>
+    </section>
+  </div>
+
+  <script>
+    // Single-file frontend JS (works with the server's /api endpoints)
+    (function(){
+      const onboardForm = document.getElementById('onboardForm');
+      const onboardStatus = document.getElementById('onboardStatus');
+      const userIdBox = document.getElementById('userIdBox');
+      const userIdSpan = document.getElementById('userId');
+      const generateCard = document.getElementById('generateCard');
+      const calendarCard = document.getElementById('calendarCard');
+      const genBtn = document.getElementById('genBtn');
+      const freqInput = document.getElementById('freq');
+      const platformSelect = document.getElementById('platform');
+      const startDateInput = document.getElementById('startDate');
+      const topicsList = document.getElementById('topicsList');
+      const generateStatus = document.getElementById('generateStatus');
+      const clearProfileBtn = document.getElementById('clearProfile');
+
+      // init start date to today
+      const isoToday = new Date().toISOString().slice(0,10);
+      startDateInput.value = isoToday;
+
+      let USER_ID = localStorage.getItem('mvp_user_id');
+      if (USER_ID) {
+        showUser(USER_ID);
+        generateCard.style.display = 'block';
+        calendarCard.style.display = 'block';
+        loadTopics();
+      }
+
+      function showUser(id){
+        userIdSpan.textContent = id;
+        userIdBox.style.display = 'block';
+      }
+      function hideUser(){
+        userIdSpan.textContent = '';
+        userIdBox.style.display = 'none';
+      }
+
+      clearProfileBtn.addEventListener('click', ()=>{
+        localStorage.removeItem('mvp_user_id');
+        USER_ID = null;
+        hideUser();
+        generateCard.style.display = 'none';
+        calendarCard.style.display = 'none';
+        topicsList.innerHTML = '<em class="muted">No topics yet. Generate some above.</em>';
+      });
+
+      onboardForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        onboardStatus.textContent = '';
+        const data = Object.fromEntries(new FormData(onboardForm).entries());
+        try {
+          const res = await fetch('/api/onboard', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+          });
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error || 'Failed');
+          USER_ID = j.user_id;
+          localStorage.setItem('mvp_user_id', USER_ID);
+          showUser(USER_ID);
+          generateCard.style.display = 'block';
+          calendarCard.style.display = 'block';
+          onboardStatus.textContent = 'Saved profile';
+          setTimeout(()=> onboardStatus.textContent = '', 2000);
+          loadTopics();
+        } catch (err) {
+          onboardStatus.textContent = 'Error saving profile: ' + err.message;
+        }
+      });
+
+      genBtn.addEventListener('click', async () => {
+        if (!USER_ID) return alert('Save your profile first.');
+        const payload = {
+          user_id: USER_ID,
+          frequency: parseInt(freqInput.value || '3', 10),
+          platform: platformSelect.value,
+          start_date: startDateInput.value || undefined
+        };
+        genBtn.disabled = true;
+        genBtn.textContent = 'Generating...';
+        generateStatus.textContent = '';
+        try {
+          const res = await fetch('/api/generate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
+          });
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error || 'Generate failed');
+          generateStatus.textContent = `Generated ${j.topics ? j.topics.length : 0} topics`;
+          loadTopics();
+        } catch (err) {
+          generateStatus.textContent = 'Generation failed: ' + err.message;
+        } finally {
+          genBtn.disabled = false;
+          genBtn.textContent = 'Generate topics';
+          setTimeout(()=> generateStatus.textContent = '', 3500);
+        }
+      });
+
+      async function loadTopics(){
+        if (!USER_ID) return;
+        topicsList.innerHTML = 'Loading...';
+        try {
+          const res = await fetch('/api/topics?user_id=' + USER_ID);
+          const j = await res.json();
+          if (!res.ok) throw new Error(j.error || 'Failed to load topics');
+          const rows = j.topics || [];
+          if (!rows.length) {
+            topicsList.innerHTML = '<em class="muted">No topics yet. Generate some above.</em>';
+            return;
+          }
+          topicsList.innerHTML = '';
+          rows.forEach(t => topicsList.appendChild(renderTopic(t)));
+        } catch (err) {
+          topicsList.innerHTML = '<div class="muted">Error loading: ' + err.message + '</div>';
+        }
+      }
+
+      function renderTopic(t){
+        const wrapper = document.createElement('div');
+        wrapper.className = 'topic';
+        const title = document.createElement('h3');
+        title.textContent = t.title || 'Untitled';
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${t.platform || 'platform'} — ${t.scheduled_date || 'unscheduled'}`;
+
+        const ta = document.createElement('textarea');
+        ta.className = 'postBody';
+        ta.value = t.content || '';
+        ta.placeholder = 'Edit post copy here...';
+
+        const controls = document.createElement('div');
+        controls.className = 'controls';
+
+        const uploadInput = document.createElement('input');
+        uploadInput.type = 'file';
+        uploadInput.className = 'uploader small';
+        uploadInput.title = 'Upload an image to attach';
+
+        const saveBtn = document.createElement('button');
+        saveBtn.className = 'small';
+        saveBtn.textContent = 'Save as Post';
+
+        const publishBtn = document.createElement('button');
+        publishBtn.className = 'small ghost';
+        publishBtn.textContent = 'Publish (simulate)';
+
+        const fileLabel = document.createElement('div');
+        fileLabel.className = 'muted';
+        fileLabel.style.marginTop = '6px';
+        fileLabel.textContent = '';
+
+        uploadInput.addEventListener('change', async () => {
+          if (!uploadInput.files[0]) return;
+          const fd = new FormData();
+          fd.append('file', uploadInput.files[0]);
+          fd.append('user_id', USER_ID);
+          fileLabel.textContent = 'Uploading...';
+          try {
+            const res = await fetch('/api/upload', { method:'POST', body: fd });
+            const j = await res.json();
+            if (!res.ok) throw new Error(j.error || 'Upload failed');
+            fileLabel.textContent = 'Uploaded: ' + j.url;
+          } catch (err) {
+            fileLabel.textContent = 'Upload error: ' + err.message;
+          }
+        });
+
+        saveBtn.addEventListener('click', async () => {
+          saveBtn.disabled = true; saveBtn.textContent = 'Saving...';
+          try {
+            const res = await fetch('/api/posts', {
+              method: 'POST', headers: {'Content-Type':'application/json'},
+              body: JSON.stringify({ topic_id: t.id, platform: t.platform, content: ta.value })
+            });
+            const j = await res.json();
+            if (!res.ok) throw new Error(j.error || 'Save failed');
+            alert('Saved post id: ' + j.post_id);
+          } catch (err) {
+            alert('Save error: ' + err.message);
+          } finally {
+            saveBtn.disabled = false; saveBtn.textContent = 'Save as Post';
+          }
+        });
+
+        publishBtn.addEventListener('click', async () => {
+          publishBtn.disabled = true; publishBtn.textContent = 'Publishing...';
+          try {
+            // create a post first
+            const r1 = await fetch('/api/posts', {
+              method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ topic_id: t.id, platform: t.platform, content: ta.value })
+            });
+            const p = await r1.json();
+            if (!r1.ok) throw new Error(p.error || 'Create post failed');
+            const r2 = await fetch('/api/publish', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ post_id: p.post_id })});
+            const rr = await r2.json();
+            if (!r2.ok) throw new Error(rr.error || 'Publish failed');
+            alert('Published at ' + rr.posted_at);
+            // optionally refresh topics to reflect status
+            loadTopics();
+          } catch (err) {
+            alert('Publish error: ' + err.message);
+          } finally {
+            publishBtn.disabled = false; publishBtn.textContent = 'Publish (simulate)';
+          }
+        });
+
+        controls.appendChild(uploadInput);
+        controls.appendChild(saveBtn);
+        controls.appendChild(publishBtn);
+
+        wrapper.appendChild(title);
+        wrapper.appendChild(meta);
+        wrapper.appendChild(ta);
+        wrapper.appendChild(controls);
+        wrapper.appendChild(fileLabel);
+        return wrapper;
+      }
+    })();
+  </script>
+</body>
+</html>
